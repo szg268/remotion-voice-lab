@@ -1,0 +1,11 @@
+*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/package.json
+!/requirements.txt
+!/setup.ps1
+!/example.json
+!/run.cjs
+!/video.jsx
+!/tts.py

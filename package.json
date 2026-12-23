@@ -1,0 +1,13 @@
+{
+  "name":"remotion-voice-lab",
+  "private":true,
+  "version":"1.0.0",
+  "scripts":{"demo":"node run.cjs example.json"},
+  "dependencies":{
+    "@remotion/bundler":"4.0.545",
+    "@remotion/renderer":"4.0.545",
+    "remotion":"4.0.545",
+    "react":"19.3.1",
+    "react-dom":"19.3.1"
+  }
+}
