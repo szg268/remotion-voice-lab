@@ -117,11 +117,28 @@ def resolve_speaker(model, name):
     return name
 
 
+def write_wav_atomic(out_path, wav, sr):
+    out_path = Path(out_path).resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_name(out_path.name + ".tmp.wav")
+    if tmp_path.exists():
+        tmp_path.unlink()
+    try:
+        sf.write(str(tmp_path), wav, sr, subtype="PCM_16")
+        os.replace(str(tmp_path), str(out_path))
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model-dir", default=DEFAULT_MODEL)
     ap.add_argument("--input-dir", default=str(HERE / "build" / "text"))
     ap.add_argument("--out-dir", default=str(HERE / "build" / "audio"))
+    ap.add_argument("--text", default=None, help="Single-shot text synthesis")
+    ap.add_argument("--out", default=None, help="Target WAV path for --text mode")
     ap.add_argument("--speaker", default=os.getenv("VOICE_SPEAKER", "Serena"))
     ap.add_argument("--language", default="Chinese")
     ap.add_argument("--instruct", default=DEFAULT_INSTRUCT)
@@ -131,12 +148,58 @@ def main():
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--report", default=None)
     ap.add_argument("--pronounce", default=str(HERE / "pronounce.json"))
+    ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
+
+    real_stdout = sys.stdout
+    if args.json:
+        sys.stdout = sys.stderr
+
+    rules = load_rules(args.pronounce)
+
+    # Single-shot mode
+    if args.text is not None:
+        if not args.out:
+            sys.exit("--out is required when using --text")
+        out_path = Path(args.out).resolve()
+        prepared = prepare_text(args.text, rules)
+        if not prepared:
+            sys.exit("--text is empty after normalization")
+        model = load_model(args.model_dir)
+        speaker = resolve_speaker(model, args.speaker)
+        t0 = time.time()
+        wavs, sr = model.generate_custom_voice(
+            text=[prepared], language=args.language, speaker=speaker, instruct=args.instruct)
+        wav = postprocess(wavs[0], sr)
+        if abs(args.atempo - 1.0) > 0.005:
+            wav, sr = apply_atempo(wav, sr, args.atempo)
+        write_wav_atomic(out_path, wav, sr)
+        dur = len(wav) / sr
+        report = {
+            "mode": "single",
+            "output": str(out_path),
+            "duration_sec": round(dur, 3),
+            "sample_rate": int(sr),
+            "speaker": str(speaker),
+            "language": args.language,
+            "text": args.text,
+            "prepared_text": prepared,
+            "atempo": args.atempo,
+            "elapsed_sec": round(time.time() - t0, 3),
+        }
+        print(f"{out_path.name}  {dur:.2f}s  sr={sr}  ({report['elapsed_sec']:.1f}s)", flush=True)
+        if args.report:
+            rp = Path(args.report).resolve()
+            rp.parent.mkdir(parents=True, exist_ok=True)
+            rp.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        if args.json:
+            real_stdout.write(json.dumps(report, ensure_ascii=False) + "\n")
+            real_stdout.flush()
+        return
 
     in_dir = Path(args.input_dir).resolve()
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    rules = load_rules(args.pronounce)
 
     files = sorted(p for p in in_dir.glob("*.txt") if re.fullmatch(r"\d{4}", p.stem))
     if args.pages:
@@ -193,6 +256,8 @@ def main():
     total = sum(durations.values())
     est = total + PAGE_GAP * len(durations)
     report = {
+        "mode": "batch",
+        "out_dir": str(out_dir),
         "pages": {k: round(v, 3) for k, v in sorted(durations.items())},
         "speech_total_sec": round(total, 3),
         "gap_sec": round(PAGE_GAP * len(durations), 3),
@@ -207,7 +272,12 @@ def main():
         print(f"[warn] estimated {est:.1f}s > {WARN_LIMIT}s; suggest --atempo {report['recommended_atempo']}")
     print(f"total speech {total:.1f}s, estimated {est:.1f}s, within 900s: {report['within_limit']}")
     if args.report:
-        Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        rp = Path(args.report).resolve()
+        rp.parent.mkdir(parents=True, exist_ok=True)
+        rp.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.json:
+        real_stdout.write(json.dumps(report, ensure_ascii=False) + "\n")
+        real_stdout.flush()
 
 
 if __name__ == "__main__":

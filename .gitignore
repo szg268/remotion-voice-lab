@@ -1,6 +1,8 @@
 *
 !/.gitignore
 !/README.md
+!/MEDIA_PLAN.md
+!/AGENTS.md
 !/LICENSE
 !/package.json
 !/requirements.txt
@@ -9,3 +11,17 @@
 !/run.cjs
 !/video.jsx
 !/tts.py
+!/docs/
+!/docs/ARCHITECTURE.md
+!/docs/MODULES.md
+!/scripts/
+!/scripts/lib/
+!/scripts/lib/cli.cjs
+!/scripts/check_env.cjs
+!/scripts/probe_media.cjs
+!/scripts/audio_tool.cjs
+!/scripts/ncm_to_mp3.cjs
+!/scripts/tts_cli.cjs
+!/scripts/make_srt.cjs
+!/scripts/render_video.cjs
+!/scripts/enhance_video.cjs

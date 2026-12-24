@@ -1,4 +1,4 @@
-param([switch]$DownloadModel)
+param([switch]$DownloadModel, [switch]$DownloadTools)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 function Invoke-Checked {
@@ -8,6 +8,29 @@ function Invoke-Checked {
 }
 foreach ($tool in 'node','npm.cmd','uv','ffmpeg','ffprobe') {
     Get-Command $tool -ErrorAction Stop | Out-Null
+}
+if ($DownloadTools) {
+    foreach ($tool in 'curl.exe','tar.exe') {
+        Get-Command $tool -ErrorAction Stop | Out-Null
+    }
+    $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) 'remotion-voice-lab-tools'
+    New-Item -ItemType Directory -Force $tmpDir | Out-Null
+    try {
+        if (!(Test-Path 'tools\ncmdump\ncmdump.exe')) {
+            $ncmZip = Join-Path $tmpDir 'ncmdump-cli-2.0.1-windows-x64.zip'
+            Invoke-Checked curl.exe -fsSL -o $ncmZip 'https://github.com/taurusxin/ncmdump/releases/download/v2.0.1/ncmdump-cli-2.0.1-windows-x64.zip'
+            New-Item -ItemType Directory -Force 'tools\ncmdump' | Out-Null
+            Invoke-Checked tar.exe -xf $ncmZip -C 'tools\ncmdump'
+        }
+        if (!(Test-Path 'tools\nvencc\NVEncC64.exe')) {
+            $nv7z = Join-Path $tmpDir 'NVEncC_9.44_x64.7z'
+            Invoke-Checked curl.exe -fsSL -o $nv7z 'https://github.com/rigaya/NVEnc/releases/download/9.44/NVEncC_9.44_x64.7z'
+            New-Item -ItemType Directory -Force 'tools\nvencc' | Out-Null
+            Invoke-Checked tar.exe -xf $nv7z -C 'tools\nvencc'
+        }
+    } finally {
+        Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue
+    }
 }
 if (!(Test-Path node_modules)) {
     Invoke-Checked npm.cmd install

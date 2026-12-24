@@ -50,7 +50,7 @@ const Sky = () => {
   );
 };
 
-const Scene = ({seg, index, total}) => {
+const Scene = ({seg, index, total, burnSubtitles = false}) => {
   const frame = useCurrentFrame();
   const fadeIn = interpolate(frame, [0, 12], [0, 1], {extrapolateRight: 'clamp'});
   const rise = interpolate(frame, [0, 20], [30, 0], {extrapolateRight: 'clamp'});
@@ -97,25 +97,27 @@ const Scene = ({seg, index, total}) => {
           />
         </div>
       ) : null}
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 70,
-          left: 160,
-          right: 160,
-          textAlign: 'center',
-          fontFamily: SANS,
-          fontSize: 56,
-          lineHeight: 1.4,
-          color: '#fffaf0',
-          textShadow: '0 2px 10px #000, 0 0 4px #000',
-          background: 'rgba(3,6,26,0.55)',
-          padding: '16px 32px',
-          borderRadius: 16,
-        }}
-      >
-        {seg.voice}
-      </div>
+      {burnSubtitles ? (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 70,
+            left: 160,
+            right: 160,
+            textAlign: 'center',
+            fontFamily: SANS,
+            fontSize: 56,
+            lineHeight: 1.4,
+            color: '#fffaf0',
+            textShadow: '0 2px 10px #000, 0 0 4px #000',
+            background: 'rgba(3,6,26,0.55)',
+            padding: '16px 32px',
+            borderRadius: 16,
+          }}
+        >
+          {seg.voice}
+        </div>
+      ) : null}
       <div
         style={{
           position: 'absolute',
@@ -132,12 +134,12 @@ const Scene = ({seg, index, total}) => {
   );
 };
 
-const Main = ({segments}) => (
+const Main = ({segments, burnSubtitles = false}) => (
   <AbsoluteFill>
     <Sky />
     {segments.map((seg, i) => (
       <Sequence key={i} from={seg.from} durationInFrames={seg.durationInFrames}>
-        <Scene seg={seg} index={i} total={segments.length} />
+        <Scene seg={seg} index={i} total={segments.length} burnSubtitles={burnSubtitles} />
         <Audio src={staticFile(seg.audio)} />
       </Sequence>
     ))}
@@ -152,7 +154,7 @@ const Root = () => (
     height={1080}
     fps={FPS}
     durationInFrames={FPS}
-    defaultProps={{segments: []}}
+    defaultProps={{segments: [], burnSubtitles: false}}
     calculateMetadata={({props}) => {
       const total = props.segments.reduce((n, s) => n + s.durationInFrames, 0);
       return {durationInFrames: Math.max(1, total)};

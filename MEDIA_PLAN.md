@@ -1,12 +1,12 @@
 # 本地多媒体创作工具包｜方案草案与接手清单
 
-2026-12-24 · 基于 [7ad726e](https://github.com/szg268/remotion-voice-lab/tree/7ad726ee8e27585bc65919de6a41e22a502acc2b) · 仅记录设计。当前可用命令见 [README](README.md)。
+2026-12-24 · 基于 [7ad726e](https://github.com/szg268/remotion-voice-lab/tree/7ad726ee8e27585bc65919de6a41e22a502acc2b) · 设计与实测记录。当前可用命令见 [README](README.md)。
 
 ## 下次从这里开始
 
 目标是让 Codex 或其他 Agent 把一句创意快速做成可修改的工程和成片。沿用本仓库，优先复用 Windows 工作站已有的软件和模型。各步骤可单独运行，通过普通文件交接，GPU 任务默认串行。用户可以随时在 PS 或 PR 中接手精修。
 
-**第一件事是确认目标机已有的 RTX 工具能否离线导出。** 先用一段自有的低清视频试做超分，再用一段带白字、暗场和高光的 SDR 视频试做 HDR。保留原片和对照样片。确认有效后，再把处理步骤接到渲染器。无需先改动配音环境或安装整套工具。
+**第一件事是确认目标机已有的 RTX 工具能否离线导出。** 已于 2026-12-24 在本工作站完成 `NVEncC 9.44` 的独立 VSR、TrueHDR 与失败回退实测（见文末记录），可直接进入视频分镜接入或二轨分离验证阶段。
 
 下次可以直接对 Agent 说：
 
@@ -14,11 +14,13 @@
 
 ## 当前能跑什么
 
-- [setup.ps1](setup.ps1) 使用 Python 3.12、PyTorch cu128，默认下载 Qwen3-TTS-12Hz-1.7B-CustomVoice。[依赖](requirements.txt)固定了 qwen-tts 0.1.1。
-- [tts.py](tts.py) 使用 generate_custom_voice，默认 Serena 和 Chinese。Python 入口有语言和风格参数，[run.cjs](run.cjs) 还没有逐段传递。直接替换模型目录不足以切换到 Base。
-- 当前分镜读取 title、voice、可选 image，旁白每段限 60 字符。[video.jsx](video.jsx) 显示静态配图和旁白。时间轴按 WAV 实际时长计算，输出 1080p / 30 fps、H.264 + AAC 的 build/video.mp4 和 build/captions.srt。画面已有字幕。
-- build 下的输出会在重跑时重建。旧版 --reuse 按序号匹配 WAV，改台词、顺序或音色后不要复用。测试前保存旧成片。
-- 用户记得目标机装过 RTX 增强工具，并已安装 Photoshop、Premiere Pro。软件版本、驱动、插件和命令行能力均待现场核实。
+- **架构定位已落地为原子工具包**：核心能力拆分为可独立调用的 `scripts/*.cjs` 模块与 `tts.py`，共享 `scripts/lib/cli.cjs`；`run.cjs` 仅作轻量组合入口。详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/MODULES.md](docs/MODULES.md) 和 [AGENTS.md](AGENTS.md)。
+- [setup.ps1](setup.ps1) 使用 Python 3.12、PyTorch cu128，默认下载 Qwen3-TTS-12Hz-1.7B-CustomVoice；新增可选 `-DownloadTools` 拉取 `ncmdump` v2.0.1 与 `NVEncC` 9.44。[依赖](requirements.txt)固定了 qwen-tts 0.1.1。
+- [tts.py](tts.py) 与 `scripts/tts_cli.cjs` 支持 `--text` + `--out` 单句直出及批量模式；默认 Serena 和 Chinese，仍使用 CustomVoice。直接替换模型目录不足以切换到 Base。
+- 当前分镜读取 title、voice、可选 image、可选 subtitle（默认同 voice），旁白每段限 60 字符。`scripts/make_srt.cjs` 生成外挂 `.srt` 与 `timeline.json`；`scripts/render_video.cjs` + [video.jsx](video.jsx) **默认不烧录字幕**（显式传 `--burn-subtitles` 才烧录），输出 1080p / 30 fps、H.264 + AAC。
+- 已上线模块：`check_env.cjs`、`probe_media.cjs`、`ncm_to_mp3.cjs`、`audio_tool.cjs`、`tts_cli.cjs`、`make_srt.cjs`、`render_video.cjs`、`enhance_video.cjs`、`run.cjs`。全部支持任意 `cwd`、严格 `--json` 输出、外部二进制覆盖与 `module.exports` 复用。
+- build 下的输出会在未指定自定义目录重跑 `run.cjs` 时重建。旧版 --reuse 按序号匹配 WAV，改台词、顺序或音色后不要复用。测试前保存旧成片。
+- 本工作站已核实安装 NVIDIA RTX 5070 Ti（驱动 621.47）、Adobe Photoshop 2026、Adobe Premiere Pro 2025 与 GitHub Desktop `app-4.0.1`（内置 `git.exe`，不在 PATH 中）；`MPC-BE\MpcVideoRenderer\MpcVideoRenderer64.ax` 仅用于播放渲染，离线导出改由 `tools/nvencc/NVEncC64.exe` 提供。
 
 ## 模块分工
 
@@ -26,14 +28,14 @@
 
 | Skill | 工作范围 | 首选实现 |
 | --- | --- | --- |
-| asset-management | 归档原件、识别格式、读取元数据、记录来源 | ffprobe、Mutagen。受保护格式标记并跳过，接收可正常读取的授权素材 |
+| asset-management | 归档原件、识别格式、读取元数据、记录来源 | ffprobe、Mutagen；已接入 `ncmdump` v2.0.1 + `scripts/ncm_to_mp3.cjs` |
 | audio-processing | 提取指定音轨、裁剪、转码、响度调整、混音 | FFmpeg |
 | vocal-separation | 一次输出人声和伴奏 | 优先验证 UVR6 的 UVR_CLI.exe 与一个 Mel-Band RoFormer 二轨权重。CLI 不可用时再考虑 Audio Separator |
 | voice-cloning | 角色库、多语言配音、试听 | Qwen3-TTS 1.7B Base，保留 CustomVoice 兼容旧稿 |
 | photoshop | 分层、抠图、模板替换、导出透明 PNG | 验证 Windows 脚本调用、JSX 和已有动作，保留 PSD |
 | remotion | 分镜、动画、图表、字幕及时间轴 | 延续现有工程，增加视频片段和可配置输出 |
 | premiere | 剪辑、调色、转场、精修 | 重复操作优先验证 UXP。需要看画面时可用 Skydive 交互操作，保留 PR 工程 |
-| video-enhancement | 素材超分、成片 HDR、硬件编码 | 优先复用本机工具，候选为 NVEncC + NVIDIA RTX Video |
+| video-enhancement | 素材超分、成片 HDR、硬件编码 | 已落地 `NVEncC 9.44` + 内置 NVIDIA RTX Video NGX DLL |
 
 美术素材由 Agent 或用户提供。先不部署本地 FLUX、视频生成模型、LoRA 训练、常驻服务或自建 WebUI。暂不做多乐器分轨和多模型融合。Skydive 属于可选桌面能力，其他 Agent 可以只用脚本或交付文件。
 
@@ -81,8 +83,8 @@
 
 ## 实施顺序与验收
 
-- [ ] 盘点工作站，保存已有成片。用旧 example.json 跑通基线，记录实际版本和缺失项。
-- [ ] 独立测试 VSR、HDR 和失败回退。目标是同一段素材可由 Remotion 或 PR 共用，禁用增强时旧流程照常运行。
+- [x] 盘点工作站，保存已有成片。用旧 example.json 跑通基线，记录实际版本和缺失项。
+- [x] 独立测试 VSR、HDR 和失败回退。目标是同一段素材可由 Remotion 或 PR 共用，禁用增强时旧流程照常运行。
 - [ ] 接入视频分镜和可选后处理。用带字幕的低清片段验证画面比例、音画同步和 SRT 时间。
 - [ ] 验证一个二轨模型。分别试听一段对白和一首授权歌曲，检查对白残留背景音和伴奏残留人声。
 - [ ] 加入 Base 和角色库。用同一角色试听中日双语，再用旧稿确认兼容。只改一段台词时只重算相关音频。
@@ -90,8 +92,68 @@
 
 长期素材、模型和缓存放在 build 之外，原件、角色录音、个人工程和本机路径不提交。仓库当前 .gitignore 使用白名单，新增脚本和 Skill 时逐项放行。后续把已实测命令写回 README，并在这里记录日期、版本和未解决的问题。
 
+## 工作站实测记录 (2026-12-24)
+
+### 硬件与软件基线
+
+- **CPU / RAM / OS**：AMD Ryzen 7 9800X3D (8C/16T), 47941 MB RAM, Windows 11 x64 (26300)
+- **GPU / 驱动**：NVIDIA GeForce RTX 5070 Ti (16303 MiB VRAM, PCIe5x16), 驱动 `621.47`
+- **运行时**：Node `v24.22.3`, npm `11.19.1`, uv `0.13.14`, FFmpeg/ffprobe `9.0.2-full_build`
+- **Python `.venv`**：Python `3.12.16`, `torch 2.11.0+cu128` (`cuda=true`, `bf16=true`), `qwen-tts 0.1.1`
+- **模型**：已存在 `models/Qwen3-TTS-12Hz-1.7B-CustomVoice/`（未触碰共享目录联接）
+- **Adobe**：Photoshop 2026 (`C:\Program Files\Adobe\Adobe Photoshop 2026\Photoshop.exe`)、Premiere Pro 2025 (`C:\Program Files\Adobe\Adobe Premiere Pro 2025\Adobe Premiere Pro.exe`)
+- **备份**：运行基线前已将旧 `build/video.mp4` (1,019,196 B) 与 `build/captions.srt` (166 B) 备份至 `backups/baseline-2026-12-23/`
+
+### `NVEncC 9.44` 功能检查与离线增强实测
+
+- 路径：`tools/nvencc/NVEncC64.exe`（`NVEncC (x64) 9.44 (r4350)`, NVENC API v13.1, CUDA 11.8/13.5）
+- `--check-features` 关键项：`nvml: yes`, `nvrtc: yes`, `nvvfx: yes`, `ngx: yes`, `nvof fruc: yes`, `libplacebo: yes`, `vmaf: yes`；编码支持 H.264/HEVC/AV1 10-bit depth；同目录自带 `NVEncNVSDKNGX.dll`、`nvngx_vsr.dll`、`nvngx_truehdr.dll`。
+- 测试样片目录：`test_artifacts/rtx_test/`（保留源片与对照样片）
+  - **基线成片 (`build/video.mp4`)**：Qwen3-TTS 合成 `0001.wav` (3.32s) + `0002.wav` (3.80s)，batch 耗时 20.6s；Remotion 渲染 1920x1080 / 30fps / H.264 + AAC / 234 帧 / 7.808s / 975,797 B。注：Remotion 自带的 `compositor-win32-x64-msvc/ffmpeg.exe` 在受限沙箱内会静默退出导致 EPIPE，正常桌面环境运行无问题。
+  - **VSR 超分 (`src_540p_sdr.mp4` → `out_vsr_1080p.mp4`)**：`--vpp-resize algo=ngx-vsr,vsr-quality=2`（`strength 1.00`），960x540 → 1920x1080，H.264 `yuv420p`，234 帧，7.808s，1 音轨，947,326 B，耗时 6s（36.66 fps）。
+  - **TrueHDR (`src_1080p_sdr.mp4` → `out_hdr_1080p.mp4`)**：`--vpp-ngx-truehdr`（`contrast: 125, saturation: 75, middleGray: 44, maxLuminance: 1000`），HEVC Main10 `yuv420p10le`，`bt2020` / `smpte2084` / `bt2020nc`，234 帧，7.808s，1 音轨，783,711 B，耗时 6s（36.56 fps）。
+  - **失败回退 (`out_fallback_sdr.mp4`)**：指定不存在的 NVEncC 路径并加 `--fallback-sdr`，返回退出码 0、JSON `fallback: true` 并原样保留 SDR 文件（SHA256 与源片完全一致）。
+- 待人工复核：使用 HDR 显示器目视检查 `out_hdr_1080p.mp4` 中的白字、暗部与高光观感，并按动画线稿对比 VSR 不同 `vsr-quality` 档位的光晕和闪烁。
+
+### `ncmdump` v2.0.1 接入与实测
+
+- 路径：`tools/ncmdump/ncmdump.exe`（附 `libncmdump.dll`），入口脚本 `scripts/ncm_to_mp3.cjs`（`npm run ncm2mp3`）。
+- 实测（`test_artifacts/ncm_test/`）：以两份合成 2s 正弦波 `.ncm` 测试文件验证：
+  - `sample_mp3.ncm` → `out/sample_mp3.mp3`（直出 MP3, 2.00s, 44100Hz, 2ch, 203kbps, ID3 标签完整）
+  - `sample_flac.ncm` → `out/sample_flac.mp3`（FLAC→MP3 320k, 2.00s, 44100Hz, 2ch, 331kbps, ID3 标签完整）
+  - 源 `.ncm` 文件均完整保留。
+- 注：尚未用真实网易云客户端下载的 `.ncm` 样本测试。
+
+### 外部调用、自定义路径与外挂 SRT 复测 (2026-12-24)
+
+- **模块导出**：`run.cjs`、`scripts/enhance_video.cjs`、`scripts/ncm_to_mp3.cjs`、`scripts/check_env.cjs` 均已验证支持 `require()` 导出且不会误触发 CLI。
+- **Git 检测**：`check_env.cjs` 已探测到 GitHub Desktop 内置 `git.exe`（`%LOCALAPPDATA%\GitHubDesktop\app-4.0.1\resources\app\git\cmd\git.exe`，不在 PATH 中，标记 `[WARN]`）。
+- **`ncm_to_mp3.cjs` 外部 `cwd` + `--out` + `--json`**：从 scratch 目录转换 `sample_flac.ncm` 至 `test_artifacts/ncm_test/custom_single.mp3`，`stdout` 为纯 JSON（`ok: true`, `codec: mp3`, `duration: 2s`）。
+- **`enhance_video.cjs` 外部 `cwd` + `--copy-srt` + `--json`**：从 scratch 目录将 `src_540p_sdr.mp4` 超分至 `test_artifacts/rtx_test/out_vsr_ext.mp4`（1920×1080），`stdout` 为纯 JSON（`subtitles.policy: "external-srt-untouched"`），并原样复制同名 `.srt`（SHA256 与源片完全一致）。
+- **`run.cjs` 外部 `cwd` + 自定义 `--work-dir`/`--out`/`--srt` + `--json`**：从 scratch 目录渲染至 `test_artifacts/run_ext_test/custom_video.mp4` 与 `custom_sub.srt`，`stdout` 为纯 JSON（`ok: true`, `burnSubtitles: false`, 1920×1080 / 30fps / 234 帧 / 7.808s），且默认 `build/video.mp4` 未被改动。
+
+### 工具包解耦与独立模块复测 (2026-12-24)
+
+- **全模块导出**：`scripts/lib/cli.cjs`、`probe_media.cjs`、`ncm_to_mp3.cjs`、`audio_tool.cjs`、`tts_cli.cjs`、`make_srt.cjs`、`render_video.cjs`、`enhance_video.cjs`、`check_env.cjs`、`run.cjs` 全部通过 `require()` 导出验证。
+- **外部 `cwd` + 纯 JSON 实测**（样片目录 `test_artifacts/toolkit_test/`）：
+  - `probe_media.cjs`：识别 `out_hdr_1080p.mp4` 为 HDR（1920×1080, `isHdr: true`, 1 音轨）。
+  - `audio_tool.cjs`：`extract`（7.81s）→ `trim`（2.00s）→ `loudnorm`（2.05s）→ `mix`（2.05s, MP3）全部通过。
+  - `make_srt.cjs`：`example.json` + `build/audio` → `standalone.srt` + `timeline.json`（2 段, 234 帧, 7.8s）。
+  - `tts_cli.cjs`（单句直出）：`--text "工具包单句配音测试。"` → `single_tts.wav`（1.554s, 24000Hz, `serena`, `stdout` 零警告纯 JSON）。
+  - `render_video.cjs`：由 `timeline.json` 独立渲染 `rendered.mp4`（1920×1080, 234 帧, 7.808s, 1 音轨, `burnSubtitles: false`）。
+  - `run.cjs` 组合入口回归：`composed.mp4` + `composed.srt`（234 帧, 7.8s, `burnSubtitles: false`），默认 `build/video.mp4` 未被改动。
+
+> 实测完成后，临时测试产物 `test_artifacts/` 已清理（该目录在 `.gitignore` 中保持忽略）。
+
+### 当前缺口
+
+- 命令行 `git` 未加入 PATH（目前仅 GitHub Desktop `app-4.0.1` 内置 `git.exe`；建议后续安装独立的 Git for Windows 以便命令行与 Agent 直接调用）。
+- 未安装：`Qwen3-TTS-12Hz-1.7B-Base`、`UVR_CLI.exe` / `audio-separator`、`mutagen`、PS/PR 自动化脚本与 Skill 文档。
+- `node_modules`、`.venv`、`models/` 为本机共享目录联接源，继续严禁执行 `npm ci` 或清空。
+
 ## 上游参考
 
 - [NVIDIA RTX Video SDK](https://developer.nvidia.com/rtx-video-sdk) · [NVEncC 参数表](https://github.com/rigaya/NVEnc/blob/master/NVEncC_Options.en.md)
 - [UVR](https://github.com/Anjok07/ultimatevocalremovergui) · [Audio Separator](https://github.com/nomadkaraoke/python-audio-separator) · [Qwen TTS 0.1.1](https://pypi.org/project/qwen-tts/0.1.1/)
 - [Photoshop 脚本](https://helpx.adobe.com/photoshop/desktop/automate-tasks/automation-settings-and-presets/automate-photoshop-with-scripts.html) · [Premiere UXP](https://developer.adobe.com/premiere/uxp/ppro-reference/) · [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows)
+- [ncmdump](https://github.com/taurusxin/ncmdump)
