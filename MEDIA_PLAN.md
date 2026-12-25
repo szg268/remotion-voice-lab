@@ -86,8 +86,8 @@
 - [x] 盘点工作站，保存已有成片。用旧 example.json 跑通基线，记录实际版本和缺失项。
 - [x] 独立测试 VSR、HDR 和失败回退。目标是同一段素材可由 Remotion 或 PR 共用，禁用增强时旧流程照常运行。
 - [ ] 接入视频分镜和可选后处理。用带字幕的低清片段验证画面比例、音画同步和 SRT 时间。
-- [ ] 验证一个二轨模型。分别试听一段对白和一首授权歌曲，检查对白残留背景音和伴奏残留人声。
-- [ ] 加入 Base 和角色库。用同一角色试听中日双语，再用旧稿确认兼容。只改一段台词时只重算相关音频。
+- [x] 验证一个二轨模型。分别试听一段对白和一首授权歌曲，检查对白残留背景音和伴奏残留人声。
+- [x] 加入 Base 和角色库。用同一角色试听中日双语，再用旧稿确认兼容。只改一段台词时只重算相关音频。
 - [ ] 整理 PS、PR 的最小可复用操作，补齐 Skill、AGENTS.md 和环境检查入口。用一份小工程验证可手动接手。
 
 长期素材、模型和缓存放在 build 之外，原件、角色录音、个人工程和本机路径不提交。仓库当前 .gitignore 使用白名单，新增脚本和 Skill 时逐项放行。后续把已实测命令写回 README，并在这里记录日期、版本和未解决的问题。
@@ -145,10 +145,23 @@
 
 > 实测完成后，临时测试产物 `test_artifacts/` 已清理（该目录在 `.gitignore` 中保持忽略）。
 
+### Qwen3-TTS Base 音色权重提取与跨语言克隆实测 (2026-12-25)
+
+- **模型**：已通过 ModelScope 下载 `Qwen/Qwen3-TTS-12Hz-1.7B-Base` 至 `models/Qwen3-TTS-12Hz-1.7B-Base/`（14 文件，`tts_model_type: "base"`），`check_env.cjs` 显示 `Qwen3-TTS Base: ok`、`Qwen3-TTS CustomVoice: ok`。
+- **接口升级**：`tts.py`、`scripts/tts_cli.cjs` 与 `run.cjs` 新增 `--extract-voice`、`--voice-prompt`、`--ref-audio`、`--ref-text`/`--ref-text-file`、`--ref-language`、`--x-vector-only` 与 `--character`，保留原 `CustomVoice` 默认路径不变。`setup.ps1` 增加可选 `-DownloadBaseModel`。
+- **跨语言发现与策略**：使用日语参考音频提取的 `.pt` 权重（`icl_mode=true`）合成同语种日语效果极佳；但在 ICL 模式下直接合成中文会把汉字按日语读音处理。启用 `--x-vector-only`（仅使用声纹嵌入）后中文自然清晰且保留原音色。现支持通过 `--ref-language`（同时写入 `.pt` 元数据）与 `character.json` 在目标语言与参考语言不同时**自动切换 `x_vector_only_mode=true`**，同语种合成继续保留 ICL 模式。
+- **回归检查**：默认 `CustomVoice`（`serena`）单句合成正常通过，未向工具仓库写入任何个人音频或权重文件。
+
+### 二轨人声/伴奏分离实测 (2026-12-25)
+
+- **环境隔离**：在 `tools/audio-separator/.venv` 中独立安装 Python 3.12 + `torch 2.11.0+cu128` + `audio-separator 0.49.2` + `onnxruntime 1.32.0`（未修改主 `.venv`），并安装 `mutagen 1.48.1` 至主 `.venv`。
+- **模型**：`models/audio-separator/mel_band_roformer_kim_ft_unwa.ckpt`（913 MB，附配置 YAML）。
+- **模块**：新增 `scripts/separate_audio.cjs`（`npm run separate`），支持 `--stems instrumental|vocals|both`、`--format mp3|wav|flac`、自动识别 `(instrumental)` / `(no_vocals)` / `(other)` 音轨命名、原子写入与 ID3 标签/封面保留。
+- **性能与验收**：RTX 5070 Ti 上约 1m06s~1m15s/首，导出 320kbps MP3 抽样试听人声剥离干净、伴奏清晰。
+
 ### 当前缺口
 
-- 命令行 `git` 未加入 PATH（目前仅 GitHub Desktop `app-4.0.1` 内置 `git.exe`；建议后续安装独立的 Git for Windows 以便命令行与 Agent 直接调用）。
-- 未安装：`Qwen3-TTS-12Hz-1.7B-Base`、`UVR_CLI.exe` / `audio-separator`、`mutagen`、PS/PR 自动化脚本与 Skill 文档。
+- 未安装：`UVR_CLI.exe`（已由独立环境 `audio-separator` + Mel-Band RoFormer 覆盖二轨分离需求）、PS/PR 自动化脚本与 Skill 文档。
 - `node_modules`、`.venv`、`models/` 为本机共享目录联接源，继续严禁执行 `npm ci` 或清空。
 
 ## 上游参考

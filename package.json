@@ -7,6 +7,7 @@
     "probe": "node scripts/probe_media.cjs",
     "audio": "node scripts/audio_tool.cjs",
     "ncm2mp3": "node scripts/ncm_to_mp3.cjs",
+    "separate": "node scripts/separate_audio.cjs",
     "tts": "node scripts/tts_cli.cjs",
     "srt": "node scripts/make_srt.cjs",
     "render": "node scripts/render_video.cjs",

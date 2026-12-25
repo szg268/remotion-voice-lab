@@ -10,6 +10,10 @@
 //     [--burn-subtitles]
 //     [--reuse]
 //     [--speaker <name>]
+//     [--voice-prompt <file.pt>]
+//     [--character <dir-or-json>]
+//     [--language <lang>]
+//     [--x-vector-only]
 //     [--batch-size <n>]
 //     [--model-dir <dir>]
 //     [--python <path>]
@@ -27,7 +31,7 @@ const GAP = 10;
 
 function printUsage() {
   console.log(
-    'Usage: node run.cjs <input.json> [--out-dir <dir>] [--out <video.mp4>] [--srt <captions.srt>] [--work-dir <dir>] [--burn-subtitles] [--reuse] [--speaker <name>] [--batch-size <n>] [--model-dir <dir>] [--python <path>] [--ffprobe <path>] [--json]'
+    'Usage: node run.cjs <input.json> [--out-dir <dir>] [--out <video.mp4>] [--srt <captions.srt>] [--work-dir <dir>] [--burn-subtitles] [--reuse] [--speaker <name>] [--voice-prompt <file.pt>] [--character <dir-or-json>] [--language <lang>] [--x-vector-only] [--batch-size <n>] [--model-dir <dir>] [--python <path>] [--ffprobe <path>] [--json]'
   );
 }
 
@@ -41,6 +45,10 @@ function parseArgs(argv) {
     burnSubtitles: false,
     reuse: false,
     speaker: null,
+    voicePrompt: null,
+    character: null,
+    language: null,
+    xVectorOnly: false,
     batchSize: parseInt(process.env.VOICE_BATCH_SIZE || '2', 10),
     modelDir: null,
     python: null,
@@ -59,6 +67,10 @@ function parseArgs(argv) {
     else if (a === '--burn-subtitles') opts.burnSubtitles = true;
     else if (a === '--reuse') opts.reuse = true;
     else if (a === '--speaker') opts.speaker = argv[++i] || '';
+    else if (a === '--voice-prompt') opts.voicePrompt = argv[++i] || '';
+    else if (a === '--character') opts.character = argv[++i] || '';
+    else if (a === '--language') opts.language = argv[++i] || '';
+    else if (a === '--x-vector-only') opts.xVectorOnly = true;
     else if (a === '--batch-size') opts.batchSize = parseInt(argv[++i], 10);
     else if (a === '--model-dir') opts.modelDir = argv[++i] || '';
     else if (a === '--python') opts.python = argv[++i] || '';
@@ -121,6 +133,10 @@ async function runPipeline(rawOpts = {}) {
       textDir,
       outDir: audioDir,
       speaker: rawOpts.speaker || null,
+      voicePrompt: rawOpts.voicePrompt || null,
+      character: rawOpts.character || null,
+      language: rawOpts.language || null,
+      xVectorOnly: Boolean(rawOpts.xVectorOnly),
       batchSize,
       modelDir: rawOpts.modelDir || null,
       python: rawOpts.python || null,

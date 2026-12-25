@@ -199,8 +199,26 @@ function checkEnv() {
   // Optional vocal separation
   const uvrBin = findFileRecursive(path.join(ROOT, 'tools'), 'UVR_CLI.exe') || resolveInPath(['UVR_CLI.exe']);
   addItem(items, 'Optional', 'UVR_CLI', uvrBin ? 'ok' : 'missing', uvrBin || 'not installed (planned)', false);
-  const sepBin = resolveInPath(['audio-separator.exe', 'audio-separator']);
+  const localSepWin = path.join(ROOT, 'tools', 'audio-separator', '.venv', 'Scripts', 'audio-separator.exe');
+  const localSepNix = path.join(ROOT, 'tools', 'audio-separator', '.venv', 'bin', 'audio-separator');
+  const sepBin =
+    (fs.existsSync(localSepWin) && localSepWin) ||
+    (fs.existsSync(localSepNix) && localSepNix) ||
+    resolveInPath(['audio-separator.exe', 'audio-separator']);
   addItem(items, 'Optional', 'audio-separator', sepBin ? 'ok' : 'missing', sepBin || 'not installed (planned)', false);
+  const sepModelDir = path.join(ROOT, 'models', 'audio-separator');
+  let sepModels = [];
+  if (fs.existsSync(sepModelDir)) {
+    sepModels = fs.readdirSync(sepModelDir).filter((n) => /\.(ckpt|onnx|pth|safetensors)$/i.test(n));
+  }
+  addItem(
+    items,
+    'Optional',
+    'separation models',
+    sepModels.length > 0 ? 'ok' : 'missing',
+    sepModels.length > 0 ? `models/audio-separator (${sepModels.join(', ')})` : 'not downloaded',
+    false
+  );
 
   // Creative apps
   const psPath = 'C:\\Program Files\\Adobe\\Adobe Photoshop 2026\\Photoshop.exe';

@@ -1,4 +1,4 @@
-param([switch]$DownloadModel, [switch]$DownloadTools)
+param([switch]$DownloadModel, [switch]$DownloadBaseModel, [switch]$DownloadTools, [switch]$DownloadSeparator)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 function Invoke-Checked {
@@ -46,6 +46,24 @@ Invoke-Checked $py -c "import torch, qwen_tts; assert torch.cuda.is_available() 
 $model = 'Qwen3-TTS-12Hz-1.7B-CustomVoice'
 if ($DownloadModel) {
     Invoke-Checked $py -c "from modelscope import snapshot_download; snapshot_download('Qwen/$model', local_dir='models/$model')"
+}
+$baseModel = 'Qwen3-TTS-12Hz-1.7B-Base'
+if ($DownloadBaseModel) {
+    Invoke-Checked $py -c "from modelscope import snapshot_download; snapshot_download('Qwen/$baseModel', local_dir='models/$baseModel')"
+}
+if ($DownloadSeparator) {
+    New-Item -ItemType Directory -Force 'tools\audio-separator','models\audio-separator' | Out-Null
+    $sepPy = '.\tools\audio-separator\.venv\Scripts\python.exe'
+    $sepExe = '.\tools\audio-separator\.venv\Scripts\audio-separator.exe'
+    if (!(Test-Path $sepPy)) {
+        Invoke-Checked uv venv 'tools\audio-separator\.venv' --python 3.12
+    }
+    Invoke-Checked uv pip install --python $sepPy --index-url https://download.pytorch.org/whl/cu128 torch==2.11.0 torchaudio==2.11.0
+    Invoke-Checked uv pip install --python $sepPy --extra-index-url https://download.pytorch.org/whl/cu128 audio-separator==0.49.2 onnxruntime==1.32.0
+    $sepModel = 'mel_band_roformer_kim_ft_unwa.ckpt'
+    if (!(Test-Path "models\audio-separator\$sepModel")) {
+        Invoke-Checked $sepExe --download_model_only --model_file_dir 'models\audio-separator' -m $sepModel
+    }
 }
 if (!(Test-Path "models/$model/config.json")) {
     Write-Warning 'Missing model. Run .\setup.ps1 -DownloadModel'

@@ -17,6 +17,7 @@
 | `npm run check` | `scripts/check_env.cjs` | 环境、GPU、工具、模型、Adobe 与 Git 检测 |
 | `npm run probe` | `scripts/probe_media.cjs` | 探测视频/音频/图片元数据（含 HDR 标记） |
 | `npm run ncm2mp3` | `scripts/ncm_to_mp3.cjs` | `.ncm` 解密转 `.mp3`（保留源文件与标签） |
+| `npm run separate` | `scripts/separate_audio.cjs` | 二轨人声 / 伴奏分离（Mel-Band RoFormer，独立环境） |
 | `npm run audio` | `scripts/audio_tool.cjs` | `extract` / `trim` / `convert` / `loudnorm` / `mix` |
 | `npm run tts` | `scripts/tts_cli.cjs` / `tts.py` | 单句（`--text`）或批量（`--storyboard` / `--input-dir`）配音 |
 | `npm run srt` | `scripts/make_srt.cjs` | 分镜 + WAV → 外挂 `.srt` + `timeline.json` |
@@ -33,11 +34,11 @@
 ```powershell
 git clone https://github.com/szg268/remotion-voice-lab.git
 cd remotion-voice-lab
-.\setup.ps1 -DownloadModel -DownloadTools
+.\setup.ps1 -DownloadModel -DownloadBaseModel -DownloadTools -DownloadSeparator
 npm run check
 ```
 
-已有 `models/Qwen3-TTS-12Hz-1.7B-CustomVoice/` 时可去掉 `-DownloadModel`；已存在 `node_modules` 时脚本会自动跳过 `npm install` 以保护共享依赖。`-DownloadTools` 会按需拉取 `ncmdump` v2.0.1 和 `NVEncC` 9.44 到 `tools/`。
+已有 `models/Qwen3-TTS-12Hz-1.7B-CustomVoice/` 时可去掉 `-DownloadModel`；已有 `node_modules` 时脚本会自动跳过 `npm install` 以保护共享依赖。`-DownloadBaseModel` 会拉取 `Qwen3-TTS-12Hz-1.7B-Base` 至 `models/`；`-DownloadTools` 会按需拉取 `ncmdump` v2.0.1 和 `NVEncC` 9.44 到 `tools/`；`-DownloadSeparator` 会在隔离目录 `tools/audio-separator/.venv` 中安装 `audio-separator` 0.49.2 并下载 `mel_band_roformer_kim_ft_unwa.ckpt` 至 `models/audio-separator/`。
 
 ## 常用独立调用示例
 
@@ -48,11 +49,19 @@ npm run check
 # 2. NCM 转 MP3（单文件自定义输出路径）
 node scripts/ncm_to_mp3.cjs D:\music\song.ncm --out D:\out\song.mp3 --overwrite --json
 
+# 2.5. 二轨人声 / 伴奏分离（Mel-Band RoFormer，独立环境）
+node scripts/separate_audio.cjs D:\music\song.mp3 --out-dir D:\out --stems instrumental --format mp3 --bitrate 320k --json
+
 # 3. 音频裁剪与混音
 node scripts/audio_tool.cjs mix voice.wav bgm.mp3 mixed.mp3 --bgm-volume 0.15 --fade-out 1.5 --json
 
-# 4. 单句 TTS 配音（不经过 Remotion）
+# 4. 单句 TTS 配音（CustomVoice，不经过 Remotion）
 node scripts/tts_cli.cjs --text "你好，欢迎回来。" --out D:\out\hello.wav --json
+
+# 4.5. 提取可复用 Base 音色权重 (.pt) 并做跨语言克隆（自动切换 x_vector_only）
+node scripts/tts_cli.cjs --extract-voice --ref-audio ref.wav --ref-text-file ref.txt --ref-language Japanese --voice-prompt voice.pt --json
+node scripts/tts_cli.cjs --text "你好，世界。" --out D:\out\clone_zh.wav --voice-prompt voice.pt --language Chinese --json
+node scripts/tts_cli.cjs --text "こんにちは。" --out D:\out\clone_ja.wav --character D:\characters\demo --language Japanese --json
 
 # 5. 生成外挂 SRT 与时间轴清单
 node scripts/make_srt.cjs story.json --audio-dir D:\work\audio --srt D:\out\captions.srt --manifest D:\work\timeline.json --json

@@ -21,6 +21,7 @@
 !/scripts/probe_media.cjs
 !/scripts/audio_tool.cjs
 !/scripts/ncm_to_mp3.cjs
+!/scripts/separate_audio.cjs
 !/scripts/tts_cli.cjs
 !/scripts/make_srt.cjs
 !/scripts/render_video.cjs

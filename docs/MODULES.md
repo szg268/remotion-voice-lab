@@ -52,6 +52,24 @@ node scripts/ncm_to_mp3.cjs D:\ncm_dir --out-dir D:\mp3_out --recursive --bitrat
 
 ---
 
+## 3.5. `scripts/separate_audio.cjs` — 二轨人声 / 伴奏分离
+
+调用独立虚拟环境 `tools/audio-separator/.venv` 中的 `audio-separator` 与 `models/audio-separator/` 下的 `mel_band_roformer_kim_ft_unwa.ckpt` 模型，输出干净的伴奏与/或人声（支持 `mp3`、`wav`、`flac`；MP3 默认 320k 并尝试保留原曲 ID3 标签与封面）。
+
+```powershell
+# 仅提取纯伴奏 (instrumental)
+node scripts/separate_audio.cjs song.mp3 --out-dir D:\out --stems instrumental --format mp3 --bitrate 320k --json
+
+# 批量目录分离双轨（伴奏 + 人声）
+node scripts/separate_audio.cjs D:\songs --out-dir D:\stems --stems both --format wav --json
+```
+
+- **参数**：`<file-or-dir>...`、`--out-dir <dir>`、`--stems instrumental|vocals|both`、`--format mp3|wav|flac`、`--bitrate 320k`、`--model <filename>`、`--model-dir <dir>`、`--separator <path>`、`--ffmpeg <path>`、`--ffprobe <path>`、`--recursive` / `-r`、`--overwrite`、`--json`
+- **Node API**：`const {separateAudio, separateOne, collectAudioFiles, resolveSeparator, DEFAULT_MODEL, parseArgs} = require('./scripts/separate_audio.cjs')`
+- **JSON 输出**：`{ok, total, okCount, skippedCount, failedCount, separator, model, modelDir, results: [{input, status, model, format, stems, outputs}]}`
+
+---
+
 ## 4. `scripts/audio_tool.cjs` — 音频原子处理
 
 基于 FFmpeg 的独立音频工具，所有子命令均先写临时文件并通过 `ffprobe` 校验。
@@ -79,13 +97,20 @@ node scripts/audio_tool.cjs mix voice.wav bgm.mp3 mixed.mp3 --voice-volume 1.0 -
 
 ---
 
-## 5. `scripts/tts_cli.cjs` & `tts.py` — 语音合成
+## 5. `scripts/tts_cli.cjs` & `tts.py` — 语音合成与音色克隆
 
-使用本机 `Qwen3-TTS-12Hz-1.7B-CustomVoice`（默认音色 `Serena`）。支持单句直出与批量合成，无需依赖 Remotion。`tts_cli.cjs` 会自动注入 `PYTHONUTF8=1` 并通过临时 `--report` 文件提取纯净 JSON，完全屏蔽 `sox`/`flash-attn` 控制台警告。
+默认使用本机 `Qwen3-TTS-12Hz-1.7B-CustomVoice`（默认音色 `Serena`）。传入 `--voice-prompt`、`--ref-audio`、`--character` 或 `--extract-voice` 时自动切换到 `Qwen3-TTS-12Hz-1.7B-Base`，支持提取可复用的 `.pt` 音色权重并做跨语言克隆合成（原 `CustomVoice` 路径完全兼容）。`tts_cli.cjs` 会自动注入 `PYTHONUTF8=1` 并通过临时 `--report` 文件提取纯净 JSON，完全屏蔽 `sox`/`flash-attn` 控制台警告。
 
 ```powershell
-# 单句直接合成 WAV
+# 单句直接合成 WAV (CustomVoice)
 node scripts/tts_cli.cjs --text "你好，世界。" --out D:\out\hello.wav --speaker Serena --json
+
+# 提取可复用音色权重 (.pt, Base；建议标注 --ref-language 以支持跨语言自动回退 x_vector_only)
+node scripts/tts_cli.cjs --extract-voice --ref-audio ref.wav --ref-text-file ref.txt --ref-language Japanese --voice-prompt voice.pt --json
+
+# 使用提取好的 .pt 权重或角色目录合成 (Base；目标语言与 ref_language 不同时自动启用 x_vector_only)
+node scripts/tts_cli.cjs --text "你好，世界。" --out D:\out\clone.wav --voice-prompt voice.pt --language Chinese --json
+node scripts/tts_cli.cjs --text "こんにちは。" --out D:\out\clone_ja.wav --character D:\characters\demo --language Japanese --json
 
 # 从分镜 JSON 批量合成
 node scripts/tts_cli.cjs --storyboard story.json --out-dir D:\work\audio --batch-size 2 --force --json
@@ -97,11 +122,12 @@ node scripts/tts_cli.cjs --input-dir D:\work\text --out-dir D:\work\audio --page
 .\.venv\Scripts\python.exe tts.py --text "测试" --out test.wav --json
 ```
 
-- **参数**：三选一（`--text` + `--out` / `--storyboard` + `--out-dir` / `--input-dir` + `--out-dir`）；可选 `--text-dir`、`--speaker`、`--language`、`--instruct`、`--atempo`、`--batch-size`、`--pages`、`--force`、`--pronounce`、`--model-dir`、`--python`、`--json`
+- **参数**：四选一（`--text` + `--out` / `--extract-voice` + `--ref-audio` + `--voice-prompt` / `--storyboard` + `--out-dir` / `--input-dir` + `--out-dir`）；可选 `--text-dir`、`--speaker`、`--voice-prompt`、`--ref-audio`、`--ref-text`、`--ref-text-file`、`--ref-language`、`--x-vector-only`、`--character`、`--language`、`--instruct`、`--atempo`、`--batch-size`、`--pages`、`--force`、`--pronounce`、`--model-dir`、`--python`、`--json`
 - **Node API**：`const {synthesize, resolvePython, parseArgs} = require('./scripts/tts_cli.cjs')`
 - **JSON 输出**：
-  - 单句：`{ok, mode: "single", output, duration_sec, sample_rate, speaker, language, text, prepared_text, atempo, elapsed_sec}`
-  - 批量：`{ok, mode: "batch", out_dir, pages, speech_total_sec, gap_sec, estimated_total_sec, limit_sec, within_limit, atempo}`
+  - 单句：`{ok, mode: "single", output, duration_sec, sample_rate, speaker, language, text, prepared_text, atempo, elapsed_sec, voice_mode, ...}`
+  - 批量：`{ok, mode: "batch", out_dir, pages, speech_total_sec, gap_sec, estimated_total_sec, limit_sec, within_limit, language, atempo, voice_mode, ...}`
+  - 提取权重：`{ok, mode: "extract_voice", voice_prompt, ref_audio, ref_text, ref_language, x_vector_only_mode, icl_mode, model_dir, spk_embedding_shape, ref_code_shape, elapsed_sec}`
 
 ---
 
@@ -170,7 +196,7 @@ node run.cjs example.json
 node run.cjs D:\work\story.json --out D:\out\final.mp4 --srt D:\out\final.srt --work-dir D:\tmp\job1 --reuse --json
 ```
 
-- **参数**：`<input.json>`、`--out-dir`、`--out`、`--srt`、`--work-dir`、`--burn-subtitles`、`--reuse`、`--speaker`、`--batch-size`、`--model-dir`、`--python`、`--ffprobe`、`--json`
+- **参数**：`<input.json>`、`--out-dir`、`--out`、`--srt`、`--work-dir`、`--burn-subtitles`、`--reuse`、`--speaker`、`--voice-prompt`、`--character`、`--language`、`--x-vector-only`、`--batch-size`、`--model-dir`、`--python`、`--ffprobe`、`--json`
 - **Node API**：`const {runPipeline, loadItems, parseArgs} = require('./run.cjs')`
 
 ---

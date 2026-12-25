@@ -9,8 +9,9 @@
 | 盘点本机工具 / GPU / 模型 | `node scripts/check_env.cjs --json` |
 | 探测视频 / 音频 / 图片元数据 | `node scripts/probe_media.cjs <targets...> --json` |
 | 网易云 `.ncm` 转 `.mp3`（保留源文件） | `node scripts/ncm_to_mp3.cjs <file-or-dir> --out/--out-dir ... --json` |
+| 二轨人声 / 伴奏分离（Mel-Band RoFormer） | `node scripts/separate_audio.cjs <file-or-dir> --out-dir <dir> --stems instrumental\|vocals\|both --json` |
 | 提取 / 裁剪 / 转码 / 响度 / 混音 | `node scripts/audio_tool.cjs <extract\|trim\|convert\|loudnorm\|mix> ... --json` |
-| 单句或批量中文 TTS | `node scripts/tts_cli.cjs (--text ... --out ... \| --storyboard ... --out-dir ...) --json` |
+| 单句或批量 TTS / Base 音色提取与克隆 | `node scripts/tts_cli.cjs (--text ... --out ... \| --storyboard ... --out-dir ... \| --extract-voice --ref-audio ... --voice-prompt ...) --json` |
 | 生成外挂 `.srt` 与 `timeline.json` | `node scripts/make_srt.cjs <story.json> --audio-dir <dir> --srt <file> --manifest <file> --json` |
 | 渲染 Remotion 视频（默认无硬字幕） | `node scripts/render_video.cjs <timeline.json> --out <video.mp4> --json` |
 | RTX 离线超分 / TrueHDR / 失败回退 | `node scripts/enhance_video.cjs <input> <output> --mode upscale\|hdr\|both [--copy-srt] [--fallback-sdr] --json` |
