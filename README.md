@@ -62,6 +62,7 @@ node scripts/tts_cli.cjs --text "你好，欢迎回来。" --out D:\out\hello.wa
 node scripts/tts_cli.cjs --extract-voice --ref-audio ref.wav --ref-text-file ref.txt --ref-language Japanese --voice-prompt voice.pt --json
 node scripts/tts_cli.cjs --text "你好，世界。" --out D:\out\clone_zh.wav --voice-prompt voice.pt --language Chinese --json
 node scripts/tts_cli.cjs --text "こんにちは。" --out D:\out\clone_ja.wav --character D:\characters\demo --language Japanese --json
+node scripts/tts_cli.cjs --text "这次我们用 Qwen3-TTS 和 Remotion 测试中英无缝混读。" --out D:\out\clone_mix.wav --voice-prompt voice.pt --language Auto --sample-rate 48000 --json
 
 # 5. 生成外挂 SRT 与时间轴清单
 node scripts/make_srt.cjs story.json --audio-dir D:\work\audio --srt D:\out\captions.srt --manifest D:\work\timeline.json --json

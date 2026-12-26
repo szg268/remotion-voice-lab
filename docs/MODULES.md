@@ -112,6 +112,12 @@ node scripts/tts_cli.cjs --extract-voice --ref-audio ref.wav --ref-text-file ref
 node scripts/tts_cli.cjs --text "你好，世界。" --out D:\out\clone.wav --voice-prompt voice.pt --language Chinese --json
 node scripts/tts_cli.cjs --text "こんにちは。" --out D:\out\clone_ja.wav --character D:\characters\demo --language Japanese --json
 
+# 多语种混合（中英混读）：整句直传 --language Auto（自动保留 ICL + non_streaming_mode=True），可选 48kHz 重采样
+node scripts/tts_cli.cjs --text "这次我们用 Qwen3-TTS 和 Remotion 测试中英无缝混读。" --out D:\out\clone_mix.wav --voice-prompt voice.pt --language Auto --sample-rate 48000 --json
+
+# 若因台词停顿必须切分跨语言短段，显式传 --keep-icl 以保持同棚音色
+node scripts/tts_cli.cjs --text "Hello world." --out D:\out\span_en.wav --voice-prompt voice.pt --language English --keep-icl --json
+
 # 从分镜 JSON 批量合成
 node scripts/tts_cli.cjs --storyboard story.json --out-dir D:\work\audio --batch-size 2 --force --json
 
@@ -122,12 +128,22 @@ node scripts/tts_cli.cjs --input-dir D:\work\text --out-dir D:\work\audio --page
 .\.venv\Scripts\python.exe tts.py --text "测试" --out test.wav --json
 ```
 
-- **参数**：四选一（`--text` + `--out` / `--extract-voice` + `--ref-audio` + `--voice-prompt` / `--storyboard` + `--out-dir` / `--input-dir` + `--out-dir`）；可选 `--text-dir`、`--speaker`、`--voice-prompt`、`--ref-audio`、`--ref-text`、`--ref-text-file`、`--ref-language`、`--x-vector-only`、`--character`、`--language`、`--instruct`、`--atempo`、`--batch-size`、`--pages`、`--force`、`--pronounce`、`--model-dir`、`--python`、`--json`
+- **参数**：四选一（`--text` + `--out` / `--extract-voice` + `--ref-audio` + `--voice-prompt` / `--storyboard` + `--out-dir` / `--input-dir` + `--out-dir`）；可选 `--text-dir`、`--speaker`、`--voice-prompt`、`--ref-audio`、`--ref-text`、`--ref-text-file`、`--ref-language`、`--x-vector-only`、`--keep-icl`、`--non-streaming` / `--streaming`、`--character`、`--language`（支持大小写无关规范化，如 `auto` → `Auto`）、`--sample-rate`、`--instruct`、`--atempo`、`--batch-size`、`--pages`、`--force`、`--pronounce`、`--model-dir`、`--python`、`--json`
 - **Node API**：`const {synthesize, resolvePython, parseArgs} = require('./scripts/tts_cli.cjs')`
 - **JSON 输出**：
-  - 单句：`{ok, mode: "single", output, duration_sec, sample_rate, speaker, language, text, prepared_text, atempo, elapsed_sec, voice_mode, ...}`
-  - 批量：`{ok, mode: "batch", out_dir, pages, speech_total_sec, gap_sec, estimated_total_sec, limit_sec, within_limit, language, atempo, voice_mode, ...}`
+  - 单句：`{ok, mode: "single", output, duration_sec, sample_rate, speaker, language, non_streaming_mode, text, prepared_text, atempo, elapsed_sec, voice_mode, keep_icl?, ...}`
+  - 批量：`{ok, mode: "batch", out_dir, pages, speech_total_sec, gap_sec, estimated_total_sec, limit_sec, within_limit, language, non_streaming_mode, sample_rate, atempo, voice_mode, keep_icl?, ...}`
   - 提取权重：`{ok, mode: "extract_voice", voice_prompt, ref_audio, ref_text, ref_language, x_vector_only_mode, icl_mode, model_dir, spk_embedding_shape, ref_code_shape, elapsed_sec}`
+
+### 多语种混合（中英混读）最佳实践
+
+- **为什么不能把混读句拆成「中文 ICL + 英文 x_vector_only」拼接？**
+  1. **换棚跳变**：中文保留 `ref_code`（ICL，带棚录质感与声学空间），英文切到 `x_vector_only` 会丢失声学上下文，听感像切进另一间录音室。
+  2. **孤词报词语调**：把缩写词（如 `API`、`SDK`）、英文人名等单独抽出合成会失去整句韵律连贯性。
+  3. **短尾字幻觉**：拆出的孤立单字（如句末「了。」）容易触发重复或卡顿。
+- **推荐默认策略**：**整句单次调用 `--language Auto` + Base `voice.pt`**。此时 `tts.py` 会自动保留 ICL 模式（不回退 `x_vector_only`），并默认开启 `non_streaming_mode=True`（整句前瞻韵律更连贯），中英切换零拼接、无音色跳变。需要直接对接剪辑软件时可加 `--sample-rate 48000`；`character.json` 也支持 `keep_icl` 与 `non_streaming` 布尔字段。
+- **什么时候用 `--keep-icl`？** 当剧本要求在某两个外语词之间插入明确的长停顿而不得不分段合成时，给跨语言短段显式加 `--keep-icl`，使全部片段保持同一棚录 ICL 质感（注意：仍应避免切出孤立单字片段）。
+- **纯跨语言单语合成**：如用日文参考音色生成纯中文句子并显式传 `--language Chinese`（且不加 `--keep-icl`），仍会自动回退 `x_vector_only_mode`，完全向后兼容。
 
 ---
 
@@ -196,7 +212,7 @@ node run.cjs example.json
 node run.cjs D:\work\story.json --out D:\out\final.mp4 --srt D:\out\final.srt --work-dir D:\tmp\job1 --reuse --json
 ```
 
-- **参数**：`<input.json>`、`--out-dir`、`--out`、`--srt`、`--work-dir`、`--burn-subtitles`、`--reuse`、`--speaker`、`--voice-prompt`、`--character`、`--language`、`--x-vector-only`、`--batch-size`、`--model-dir`、`--python`、`--ffprobe`、`--json`
+- **参数**：`<input.json>`、`--out-dir`、`--out`、`--srt`、`--work-dir`、`--burn-subtitles`、`--reuse`、`--speaker`、`--voice-prompt`、`--character`、`--language`、`--x-vector-only`、`--keep-icl`、`--sample-rate`、`--batch-size`、`--model-dir`、`--python`、`--ffprobe`、`--json`
 - **Node API**：`const {runPipeline, loadItems, parseArgs} = require('./run.cjs')`
 
 ---

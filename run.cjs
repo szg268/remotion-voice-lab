@@ -14,6 +14,8 @@
 //     [--character <dir-or-json>]
 //     [--language <lang>]
 //     [--x-vector-only]
+//     [--keep-icl]
+//     [--sample-rate <hz>]
 //     [--batch-size <n>]
 //     [--model-dir <dir>]
 //     [--python <path>]
@@ -31,7 +33,7 @@ const GAP = 10;
 
 function printUsage() {
   console.log(
-    'Usage: node run.cjs <input.json> [--out-dir <dir>] [--out <video.mp4>] [--srt <captions.srt>] [--work-dir <dir>] [--burn-subtitles] [--reuse] [--speaker <name>] [--voice-prompt <file.pt>] [--character <dir-or-json>] [--language <lang>] [--x-vector-only] [--batch-size <n>] [--model-dir <dir>] [--python <path>] [--ffprobe <path>] [--json]'
+    'Usage: node run.cjs <input.json> [--out-dir <dir>] [--out <video.mp4>] [--srt <captions.srt>] [--work-dir <dir>] [--burn-subtitles] [--reuse] [--speaker <name>] [--voice-prompt <file.pt>] [--character <dir-or-json>] [--language <lang>] [--x-vector-only] [--keep-icl] [--sample-rate <hz>] [--batch-size <n>] [--model-dir <dir>] [--python <path>] [--ffprobe <path>] [--json]'
   );
 }
 
@@ -49,6 +51,8 @@ function parseArgs(argv) {
     character: null,
     language: null,
     xVectorOnly: false,
+    keepIcl: false,
+    sampleRate: null,
     batchSize: parseInt(process.env.VOICE_BATCH_SIZE || '2', 10),
     modelDir: null,
     python: null,
@@ -71,6 +75,8 @@ function parseArgs(argv) {
     else if (a === '--character') opts.character = argv[++i] || '';
     else if (a === '--language') opts.language = argv[++i] || '';
     else if (a === '--x-vector-only') opts.xVectorOnly = true;
+    else if (a === '--keep-icl') opts.keepIcl = true;
+    else if (a === '--sample-rate') opts.sampleRate = parseInt(argv[++i], 10);
     else if (a === '--batch-size') opts.batchSize = parseInt(argv[++i], 10);
     else if (a === '--model-dir') opts.modelDir = argv[++i] || '';
     else if (a === '--python') opts.python = argv[++i] || '';
@@ -137,6 +143,8 @@ async function runPipeline(rawOpts = {}) {
       character: rawOpts.character || null,
       language: rawOpts.language || null,
       xVectorOnly: Boolean(rawOpts.xVectorOnly),
+      keepIcl: Boolean(rawOpts.keepIcl),
+      sampleRate: rawOpts.sampleRate != null ? rawOpts.sampleRate : null,
       batchSize,
       modelDir: rawOpts.modelDir || null,
       python: rawOpts.python || null,

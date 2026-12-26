@@ -1,7 +1,7 @@
 'use strict';
 // Usage:
 //   Single-shot (CustomVoice or Base voice clone):
-//     node scripts/tts_cli.cjs --text "你好" --out hello.wav [--speaker Serena | --voice-prompt p.pt | --character dir] [--language Chinese] [--instruct "..."] [--atempo 1.0] [--pronounce <file>] [--model-dir <dir>] [--python <path>] [--json]
+//     node scripts/tts_cli.cjs --text "你好" --out hello.wav [--speaker Serena | --voice-prompt p.pt | --character dir] [--language Chinese|Auto] [--keep-icl] [--non-streaming|--streaming] [--sample-rate 48000] [--instruct "..."] [--atempo 1.0] [--pronounce <file>] [--model-dir <dir>] [--python <path>] [--json]
 //   Batch from directory:
 //     node scripts/tts_cli.cjs --input-dir <dir> --out-dir <dir> [--batch-size 2] [--force] [--pages ...] [--json]
 //   Batch from storyboard JSON:
@@ -23,7 +23,7 @@ function printUsage() {
     '  node scripts/tts_cli.cjs --input-dir <dir> --out-dir <dir> [options]',
     '  node scripts/tts_cli.cjs --storyboard <story.json> --out-dir <dir> [--text-dir <dir>] [options]',
     '  node scripts/tts_cli.cjs --extract-voice --ref-audio <file> --voice-prompt <out.pt> (--ref-text <str> | --ref-text-file <file> | --x-vector-only) [options]',
-    'Options: [--speaker <name>] [--voice-prompt <file.pt>] [--ref-audio <file>] [--ref-text <str>] [--ref-text-file <file>] [--ref-language <lang>] [--x-vector-only] [--character <dir-or-json>] [--language <lang>] [--instruct <str>] [--atempo 1.0] [--batch-size 2] [--pages <spec>] [--force] [--pronounce <file>] [--model-dir <dir>] [--python <path>] [--json]',
+    'Options: [--speaker <name>] [--voice-prompt <file.pt>] [--ref-audio <file>] [--ref-text <str>] [--ref-text-file <file>] [--ref-language <lang>] [--x-vector-only] [--keep-icl] [--non-streaming|--streaming] [--character <dir-or-json>] [--language <lang>] [--sample-rate <hz>] [--instruct <str>] [--atempo 1.0] [--batch-size 2] [--pages <spec>] [--force] [--pronounce <file>] [--model-dir <dir>] [--python <path>] [--json]',
   ].join('\n'));
 }
 
@@ -42,9 +42,12 @@ function parseArgs(argv) {
     refTextFile: null,
     refLanguage: null,
     xVectorOnly: false,
+    keepIcl: false,
+    nonStreaming: null,
     character: null,
     speaker: null,
     language: null,
+    sampleRate: null,
     instruct: null,
     pages: null,
     batchSize: parseInt(process.env.VOICE_BATCH_SIZE || '2', 10),
@@ -72,9 +75,13 @@ function parseArgs(argv) {
     else if (a === '--ref-text-file') opts.refTextFile = argv[++i] || '';
     else if (a === '--ref-language') opts.refLanguage = argv[++i] || '';
     else if (a === '--x-vector-only') opts.xVectorOnly = true;
+    else if (a === '--keep-icl') opts.keepIcl = true;
+    else if (a === '--non-streaming') opts.nonStreaming = true;
+    else if (a === '--streaming') opts.nonStreaming = false;
     else if (a === '--character') opts.character = argv[++i] || '';
     else if (a === '--speaker') opts.speaker = argv[++i] || '';
     else if (a === '--language') opts.language = argv[++i] || '';
+    else if (a === '--sample-rate') opts.sampleRate = parseInt(argv[++i], 10);
     else if (a === '--instruct') opts.instruct = argv[++i];
     else if (a === '--pages') opts.pages = argv[++i] || '';
     else if (a === '--batch-size') opts.batchSize = parseInt(argv[++i], 10);
@@ -183,9 +190,18 @@ function synthesize(rawOpts = {}) {
       if (opts.refTextFile) args.push('--ref-text-file', path.resolve(opts.refTextFile));
       if (opts.refLanguage) args.push('--ref-language', opts.refLanguage);
       if (opts.xVectorOnly) args.push('--x-vector-only');
+      if (opts.keepIcl) args.push('--keep-icl');
+      if (opts.nonStreaming === true) args.push('--non-streaming');
+      else if (opts.nonStreaming === false) args.push('--streaming');
       if (opts.character) args.push('--character', path.resolve(opts.character));
       if (opts.speaker) args.push('--speaker', opts.speaker);
       if (opts.language) args.push('--language', opts.language);
+      if (opts.sampleRate != null) {
+        if (!Number.isInteger(opts.sampleRate) || opts.sampleRate < 8000) {
+          throw new Error(`Invalid --sample-rate: ${opts.sampleRate} (expected integer >= 8000)`);
+        }
+        args.push('--sample-rate', String(opts.sampleRate));
+      }
       if (opts.instruct != null) args.push('--instruct', opts.instruct);
       if (Number.isFinite(opts.atempo)) args.push('--atempo', String(opts.atempo));
       if (opts.pronounce) args.push('--pronounce', path.resolve(opts.pronounce));

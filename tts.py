@@ -43,6 +43,31 @@ def load_rules(path):
     return [(a, b) for a, b in data.get("replacements", [])]
 
 
+SUPPORTED_LANGUAGES = {
+    "auto": "Auto",
+    "chinese": "Chinese",
+    "english": "English",
+    "japanese": "Japanese",
+    "korean": "Korean",
+    "french": "French",
+    "german": "German",
+    "italian": "Italian",
+    "portuguese": "Portuguese",
+    "russian": "Russian",
+    "spanish": "Spanish",
+}
+CJK_RE = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
+
+
+def normalize_language(lang):
+    if lang is None:
+        return None
+    s = str(lang).strip()
+    if not s:
+        return None
+    return SUPPORTED_LANGUAGES.get(s.lower(), s)
+
+
 def prepare_text(text, rules, language="Chinese"):
     for a, b in rules:
         text = text.replace(a, b)
@@ -53,7 +78,8 @@ def prepare_text(text, rules, language="Chinese"):
         text = re.sub(r"[、,]{2,}", "、", text)
         text = re.sub(r"([。！？!?；;])、", r"\1", text)
         return text.strip("、, ")
-    if lang not in ("chinese", "auto"):
+    is_auto_non_cjk = (lang == "auto") and not CJK_RE.search(text)
+    if lang not in ("chinese", "auto") or is_auto_non_cjk:
         text = re.sub(r"[—―─]{2,}|—", ", ", text)
         text = re.sub(r"\s*[\r\n]+\s*", ", ", text.strip())
         text = re.sub(r",\s*,+", ", ", text)
@@ -92,9 +118,11 @@ def load_character(char_arg):
         "ref_audio": resolve_rel_path(base_dir, data.get("ref_audio")),
         "ref_text": data.get("ref_text"),
         "ref_text_file": resolve_rel_path(base_dir, data.get("ref_text_file")),
-        "ref_language": data.get("ref_language"),
+        "ref_language": normalize_language(data.get("ref_language")),
         "x_vector_only": bool(data.get("x_vector_only", False)),
-        "language": data.get("language") or data.get("default_language"),
+        "keep_icl": bool(data.get("keep_icl", False)),
+        "non_streaming": data.get("non_streaming") if isinstance(data.get("non_streaming"), bool) else None,
+        "language": normalize_language(data.get("language") or data.get("default_language")),
     }
 
 
@@ -134,7 +162,7 @@ def save_voice_prompt(out_path, item, meta):
         raise
 
 
-def load_voice_prompt(prompt_path, model, force_x_vector_only=False, target_language=None, ref_language=None):
+def load_voice_prompt(prompt_path, model, force_x_vector_only=False, target_language=None, ref_language=None, keep_icl=False):
     import torch
     from qwen_tts.inference.qwen3_tts_model import VoiceClonePromptItem
     p = Path(prompt_path).resolve()
@@ -143,15 +171,18 @@ def load_voice_prompt(prompt_path, model, force_x_vector_only=False, target_lang
     payload = torch.load(str(p), map_location="cpu", weights_only=True)
     if not isinstance(payload, dict) or payload.get("format") != VOICE_PROMPT_FORMAT:
         sys.exit(f"invalid voice prompt format in {p} (expected {VOICE_PROMPT_FORMAT})")
-    ref_lang = ref_language or payload.get("ref_language")
-    use_xvec = bool(force_x_vector_only or payload.get("x_vector_only_mode", False))
+    ref_lang = normalize_language(ref_language or payload.get("ref_language"))
+    raw_code = payload.get("ref_code")
+    use_xvec = bool(force_x_vector_only or payload.get("x_vector_only_mode", False) or raw_code is None)
     auto_xvec = False
     if not use_xvec and ref_lang and target_language and target_language.lower() != "auto" and ref_lang.lower() != target_language.lower():
-        use_xvec = True
-        auto_xvec = True
-        print(f"[info] cross-lingual synthesis ({ref_lang} -> {target_language}): auto-enabling x_vector_only_mode", file=sys.stderr, flush=True)
+        if keep_icl:
+            print(f"[info] cross-lingual synthesis ({ref_lang} -> {target_language}): keeping ICL mode (--keep-icl)", file=sys.stderr, flush=True)
+        else:
+            use_xvec = True
+            auto_xvec = True
+            print(f"[info] cross-lingual synthesis ({ref_lang} -> {target_language}): auto-enabling x_vector_only_mode", file=sys.stderr, flush=True)
     ref_spk_embedding = payload["ref_spk_embedding"].to(device=model.device, dtype=model.model.dtype)
-    raw_code = payload.get("ref_code")
     ref_code = None if (use_xvec or raw_code is None) else raw_code.to(device=model.device)
     ref_text = None if use_xvec else payload.get("ref_text")
     item = VoiceClonePromptItem(
@@ -215,14 +246,27 @@ def postprocess(wav, sr):
     return np.clip(wav, -1.0, 1.0)
 
 
-def apply_atempo(wav, sr, tempo):
+def resample_or_atempo(wav, sr, tempo=1.0, target_sr=None):
+    need_tempo = abs(tempo - 1.0) > 0.005
+    need_sr = bool(target_sr and int(target_sr) != int(sr))
+    if not need_tempo and not need_sr:
+        return wav, sr
     with tempfile.TemporaryDirectory() as td:
         a, b = Path(td) / "a.wav", Path(td) / "b.wav"
         sf.write(str(a), wav, sr, subtype="PCM_16")
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(a),
-                        "-af", f"atempo={tempo}", str(b)], check=True)
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(a)]
+        if need_tempo:
+            cmd += ["-af", f"atempo={tempo}"]
+        if need_sr:
+            cmd += ["-ar", str(int(target_sr))]
+        cmd += ["-ac", "1", "-c:a", "pcm_s16le", str(b)]
+        subprocess.run(cmd, check=True)
         out, sr2 = sf.read(str(b), dtype="float32")
     return to_mono(out), sr2
+
+
+def apply_atempo(wav, sr, tempo):
+    return resample_or_atempo(wav, sr, tempo=tempo, target_sr=None)
 
 
 def load_model(model_dir):
@@ -275,8 +319,11 @@ def main():
     ap.add_argument("--ref-audio", default=None, help="Reference audio path for Base voice cloning or extraction")
     ap.add_argument("--ref-text", default=None, help="Reference transcript text for ICL voice cloning")
     ap.add_argument("--ref-text-file", default=None, help="UTF-8 file containing reference transcript text")
-    ap.add_argument("--ref-language", default=None, help="Reference audio language (e.g. Japanese, Chinese); auto-enables x_vector_only on cross-lingual synthesis")
+    ap.add_argument("--ref-language", default=None, help="Reference audio language (e.g. Japanese, Chinese); auto-enables x_vector_only on cross-lingual synthesis unless --language Auto or --keep-icl")
     ap.add_argument("--x-vector-only", action="store_true", help="Use speaker embedding only (skip ref_text/ref_code)")
+    ap.add_argument("--keep-icl", action="store_true", help="Keep ICL mode (do not auto-fallback to x_vector_only) on cross-lingual synthesis")
+    ap.add_argument("--non-streaming", dest="non_streaming", action="store_true", default=None, help="Enable full-sentence lookahead (non_streaming_mode=True) for smoother prosody and code-switching; default ON")
+    ap.add_argument("--streaming", dest="non_streaming", action="store_false", help="Disable non_streaming_mode and simulate streaming text input")
     ap.add_argument("--character", default=None, help="Character directory (containing character.json) or character.json path")
     ap.add_argument("--speaker", default=os.getenv("VOICE_SPEAKER", "Serena"))
     ap.add_argument("--language", default=None)
@@ -284,6 +331,7 @@ def main():
     ap.add_argument("--pages", default=None)
     ap.add_argument("--batch-size", type=int, default=4)
     ap.add_argument("--atempo", type=float, default=1.0)
+    ap.add_argument("--sample-rate", type=int, default=None, help="Optional output WAV sample rate in Hz (e.g. 48000); default uses model native rate")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--report", default=None)
     ap.add_argument("--pronounce", default=str(HERE / "pronounce.json"))
@@ -293,6 +341,9 @@ def main():
     real_stdout = sys.stdout
     if args.json:
         sys.stdout = sys.stderr
+
+    if args.sample_rate is not None and args.sample_rate < 8000:
+        sys.exit(f"invalid --sample-rate: {args.sample_rate} (expected >= 8000)")
 
     # Mode 0: Extract reusable Base voice clone prompt (.pt)
     if args.extract_voice:
@@ -319,12 +370,13 @@ def main():
             x_vector_only_mode=use_xvec,
         )
         item = items[0]
+        ref_lang_norm = normalize_language(args.ref_language)
         meta = {
             "model_name": Path(model_dir).name,
             "tokenizer_type": getattr(model.model, "tokenizer_type", None),
             "tts_model_size": getattr(model.model, "tts_model_size", None),
             "ref_audio": str(ref_audio_path),
-            "ref_language": args.ref_language,
+            "ref_language": ref_lang_norm,
             "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         }
         save_voice_prompt(out_prompt_path, item, meta)
@@ -333,7 +385,7 @@ def main():
             "voice_prompt": str(out_prompt_path),
             "ref_audio": str(ref_audio_path),
             "ref_text": item.ref_text,
-            "ref_language": args.ref_language,
+            "ref_language": ref_lang_norm,
             "x_vector_only_mode": bool(item.x_vector_only_mode),
             "icl_mode": bool(item.icl_mode),
             "model_dir": str(Path(model_dir).resolve()),
@@ -359,9 +411,13 @@ def main():
     ref_audio_path = args.ref_audio or char_cfg.get("ref_audio")
     ref_text_val = args.ref_text if args.ref_text is not None else char_cfg.get("ref_text")
     ref_text_file_val = args.ref_text_file or char_cfg.get("ref_text_file")
-    ref_language_val = args.ref_language or char_cfg.get("ref_language")
+    ref_language_val = normalize_language(args.ref_language or char_cfg.get("ref_language"))
     use_xvec = bool(args.x_vector_only or char_cfg.get("x_vector_only", False))
-    language = args.language or char_cfg.get("language") or "Chinese"
+    keep_icl = bool(args.keep_icl or char_cfg.get("keep_icl", False))
+    non_streaming = args.non_streaming if args.non_streaming is not None else (
+        char_cfg.get("non_streaming") if isinstance(char_cfg.get("non_streaming"), bool) else True
+    )
+    language = normalize_language(args.language or char_cfg.get("language") or "Chinese")
     is_clone = bool(voice_prompt_path or ref_audio_path or args.character)
     if is_clone and not voice_prompt_path and not ref_audio_path:
         sys.exit(f"character config missing voice_prompt and ref_audio: {char_cfg.get('config_path')}")
@@ -377,6 +433,7 @@ def main():
                 force_x_vector_only=use_xvec,
                 target_language=language,
                 ref_language=ref_language_val,
+                keep_icl=keep_icl,
             )
             return prompt_items, {
                 "voice_mode": "voice_clone",
@@ -385,6 +442,7 @@ def main():
                 "ref_language": ref_lang,
                 "x_vector_only_mode": bool(prompt_items[0].x_vector_only_mode),
                 "auto_x_vector_only": bool(auto_xvec),
+                "keep_icl": bool(keep_icl),
                 "icl_mode": bool(prompt_items[0].icl_mode),
                 "prompt_model": payload.get("model_name"),
             }
@@ -394,9 +452,12 @@ def main():
         local_xvec = use_xvec
         auto_xvec = False
         if not local_xvec and ref_language_val and language.lower() != "auto" and ref_language_val.lower() != language.lower():
-            local_xvec = True
-            auto_xvec = True
-            print(f"[info] cross-lingual synthesis ({ref_language_val} -> {language}): auto-enabling x_vector_only_mode", file=sys.stderr, flush=True)
+            if keep_icl:
+                print(f"[info] cross-lingual synthesis ({ref_language_val} -> {language}): keeping ICL mode (--keep-icl)", file=sys.stderr, flush=True)
+            else:
+                local_xvec = True
+                auto_xvec = True
+                print(f"[info] cross-lingual synthesis ({ref_language_val} -> {language}): auto-enabling x_vector_only_mode", file=sys.stderr, flush=True)
         rt = None if local_xvec else read_ref_text(ref_text_val, ref_text_file_val)
         if not local_xvec and not rt:
             sys.exit("--ref-text or --ref-text-file is required unless --x-vector-only is set")
@@ -412,6 +473,7 @@ def main():
             "ref_language": ref_language_val,
             "x_vector_only_mode": bool(prompt_items[0].x_vector_only_mode),
             "auto_x_vector_only": bool(auto_xvec),
+            "keep_icl": bool(keep_icl),
             "icl_mode": bool(prompt_items[0].icl_mode),
         }
 
@@ -431,17 +493,22 @@ def main():
                 text=[prepared],
                 language=language,
                 voice_clone_prompt=prompt_items,
+                non_streaming_mode=non_streaming,
             )
             speaker_out = char_cfg.get("id") or (Path(voice_prompt_path).stem if voice_prompt_path else Path(ref_audio_path).stem)
         else:
             speaker = resolve_speaker(model, args.speaker)
             wavs, sr = model.generate_custom_voice(
-                text=[prepared], language=language, speaker=speaker, instruct=args.instruct)
+                text=[prepared],
+                language=language,
+                speaker=speaker,
+                instruct=args.instruct,
+                non_streaming_mode=non_streaming,
+            )
             speaker_out = str(speaker)
             voice_meta = {"voice_mode": "custom_voice"}
         wav = postprocess(wavs[0], sr)
-        if abs(args.atempo - 1.0) > 0.005:
-            wav, sr = apply_atempo(wav, sr, args.atempo)
+        wav, sr = resample_or_atempo(wav, sr, tempo=args.atempo, target_sr=args.sample_rate)
         write_wav_atomic(out_path, wav, sr)
         dur = len(wav) / sr
         report = {
@@ -451,6 +518,7 @@ def main():
             "sample_rate": int(sr),
             "speaker": speaker_out,
             "language": language,
+            "non_streaming_mode": bool(non_streaming),
             "text": args.text,
             "prepared_text": prepared,
             "atempo": args.atempo,
@@ -502,6 +570,7 @@ def main():
                     text=texts,
                     language=language,
                     voice_clone_prompt=prompt_items,
+                    non_streaming_mode=non_streaming,
                 )
                 return wavs, sr
         else:
@@ -509,13 +578,17 @@ def main():
 
             def gen(texts):
                 wavs, sr = model.generate_custom_voice(
-                    text=texts, language=language, speaker=speaker, instruct=args.instruct)
+                    text=texts,
+                    language=language,
+                    speaker=speaker,
+                    instruct=args.instruct,
+                    non_streaming_mode=non_streaming,
+                )
                 return wavs, sr
 
         def save(p, wav, sr):
             wav = postprocess(wav, sr)
-            if abs(args.atempo - 1.0) > 0.005:
-                wav, sr = apply_atempo(wav, sr, args.atempo)
+            wav, sr = resample_or_atempo(wav, sr, tempo=args.atempo, target_sr=args.sample_rate)
             sf.write(str(out_dir / f"{p.stem}.wav"), wav, sr, subtype="PCM_16")
             durations[p.stem] = len(wav) / sr
             print(f"{p.stem}.wav  {durations[p.stem]:.2f}s  sr={sr}", flush=True)
@@ -548,6 +621,8 @@ def main():
         "limit_sec": HARD_LIMIT,
         "within_limit": est <= HARD_LIMIT,
         "language": language,
+        "non_streaming_mode": bool(non_streaming),
+        "sample_rate": int(args.sample_rate) if args.sample_rate else None,
         "atempo": args.atempo,
         **voice_meta,
     }
